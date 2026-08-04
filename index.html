@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8" />
@@ -1226,30 +1226,40 @@
   });
 
   const SUBSCALES = [
-    { key: "obsessive", label: "الوسواس", items: [14, 19, 27, 40, 41, 42] },
+    {
+      key: "obsessive",
+      label: "الوسواس",
+      cutoff: 7,
+      items: [14, 19, 27, 40, 41, 42],
+    },
     {
       key: "social",
-      label: "المخاوف الاجتماعية",
+      label: "المخاوف الاجتماعية (الرهاب الاجتماعي)",
+      cutoff: 11,
       items: [6, 7, 9, 11, 29, 35],
     },
     {
       key: "panic",
       label: "الهلع والخوف من الأماكن المزدحمة",
+      cutoff: 5,
       items: [13, 20, 21, 28, 30, 32, 34, 36, 37, 39],
     },
     {
       key: "separation",
-      label: "خوف الانفصال",
+      label: "القلق من الانفصال (خوف الانفصال)",
+      cutoff: 6,
       items: [5, 8, 12, 15, 16, 44],
     },
     {
       key: "physicalInjury",
       label: "مخاوف الإصابة الجسدية",
+      cutoff: 6,
       items: [2, 18, 23, 25, 33],
     },
     {
       key: "generalAnxiety",
       label: "القلق العام والقلق الزائد",
+      cutoff: 9,
       items: [1, 3, 4, 21, 22, 24],
     },
   ];
@@ -1284,13 +1294,18 @@
         raw += Number(answers[itemId] ?? 0);
       });
       const tScore = T_SCORE_TABLES ? null : null; // بانتظار إضافة الجداول
+      const isHigh = sub.cutoff !== undefined ? raw >= sub.cutoff : null;
+      const classification = isHigh !== null
+        ? (isHigh ? "مرتفع (تجاوز العتبة)" : "طبيعي (ضمن النطاق الطبيعي)")
+        : classifyByTScore(tScore);
       return {
         key: sub.key,
         label: sub.label,
         rawScore: raw,
         maxRaw: sub.items.length * 3,
+        cutoff: sub.cutoff,
         tScore,
-        classification: classifyByTScore(tScore),
+        classification,
       };
     });
 
@@ -1300,10 +1315,15 @@
       total += Number(answers[item.id] ?? 0);
     });
 
+    const hasElevated = breakdown.some((b) => b.cutoff !== undefined && b.rawScore >= b.cutoff);
+    const overallClassification = hasElevated
+      ? "مؤشرات قلق مرتفعة في بعض الأبعاد"
+      : "مؤشرات القلق ضمن النطاق الطبيعي";
+
     return {
       total,
       maxTotal: items.filter((i) => !i.filler).length * 3,
-      classification: null, // تعتمد التصنيف الكلي على الدرجة التائية (غير متاحة بعد)
+      classification: overallClassification,
       breakdown,
       openAnswer: openAnswer || null,
     };
@@ -1336,6 +1356,569 @@
     </script>
     <script>
 /**
+ * مقياس فحص اضطراب نقص الانتباه وفرط الحركة لدى الراشدين (77 عبارة)
+ * تمت إعادة صياغة العبارات باللهجة المصرية العامية مع الحفاظ الكامل على المعنى النفسي والعلمي الأصلي.
+ */
+(function (global) {
+  const ITEMS_RAW = [
+    "قبل كده كان عندك أعراض زي إنك بتسرح أو بتتشتت، وتركيزك بيكون قليل، وبتتصرف بسرعة من غير تفكير، وبتفضل تتحرك أو بتكون قلقان؟",
+    "زمان في المدرسة، كان عندك مشكلة في إنك تحصّل كويس دراسيًا؟",
+    "زمان في المدرسة، كان بيتكرر معاك إنك تعمل مشاكل أو يبقى عندك مشاكل في السلوك؟",
+    "كنت بتعمل على نفسك في السرير بعد سن 5 سنين؟",
+    "في العيلة عندكم حد عنده مشاكل في التركيز أو صعوبات في التعلم أو مشاكل في المزاج؟",
+    "تركيزك بيكون قليل إلا لو الحاجة اللي بتعملها شاغلة اهتمامك جدًا؟",
+    "بتسرح بسهولة وبتحس إنك عايز تتحرك كتير؟",
+    "بتلاقي نفسك مش واخد بالك من التفاصيل؟",
+    "لما حد بيديك تعليمات أو بيشرحلك حاجة، بتلاقي صعوبة تسمع وتركز معاه كويس؟",
+    "بتحط حاجتك في أماكن وبعدين تلاقيها مش مكانها؟",
+    "وإنت بتقرأ، بتعدّي سطور أو تلاقي نفسك بتقرأ آخر الصفحة، أو بتلاقي صعوبة تكمّل القراءة بالترتيب؟",
+    "بتلاقي صعوبة تتعلم حاجة جديدة عشان مش بتكون مركز وإنت باخد التعليمات؟",
+    "وإنت بتعمل حاجة مطلوبة منك، بتتشتت بسهولة؟",
+    "بتحس إنك مش شاطر في إنك تسمع وتتابع الكلام كويس؟",
+    "بتزهق بسرعة ومش بتندمج في الحاجة بسرعة؟",
+    "بتبقى قلقان ومش مرتاح وبتفضل تحرك رجليك على طول؟",
+    "بتحس إنك لازم تتحرك عشان تعرف تفكر؟",
+    "بتلاقي صعوبة تقعد في مكانك من غير حركة فترة طويلة؟",
+    "بتحس إنك قلقان وعصبي أغلب الوقت؟",
+    "بتتكلم أو بتعمل حاجات بسرعة ومن غير ما تفكر؟",
+    "أول ما حاجة تيجي في دماغك بتقولها على طول من غير ما تفكر هتأثر على اللي قدامك إزاي؟",
+    "بتلاقي صعوبة تمشي على خطوات أو نظام معين في اللي بتعمله؟",
+    "بتعيش اللحظة ومبتفكرش كتير في اللي ممكن يحصل بعد كده؟",
+    "بتعمل مخالفات في المرور كتير؟",
+    "بترد أو بتتصرف بسرعة جدًا، من غير ما تفكر الأول؟",
+    "بتعمل حاجات ممكن تحرج اللي حواليك؟",
+    "مبتستحملش تستنى أو بتضايق بسرعة لما حاجة متطلعش زي ما إنت عايز؟",
+    "ممكن تكذب أو تسرق من غير ما تتردد؟",
+    "بتلاقي صعوبة تكمّل في شغل أو حاجة محتاجة ترتيب وتنظيم؟",
+    "بتتأخر معظم الوقت أو بتبقى مستعجل على طول؟",
+    "بتحب تكوّم حاجات ومواد عندك اللي مش مهمة؟",
+    "بتزهق بسرعة من الحاجات والمهام اليومية العادية؟",
+    "مش بتعرف تدير فلوسك كويس، زي إنك تتأخر في دفع الفواتير أو تصرف فلوسك بطريقة وحشة؟",
+    "بتعرف تنظم نفسك أحسن لما يكون في حد بيساعدك؟",
+    "بتلاقي صعوبة تبدأ في شغل أو واجب مطلوب منك؟",
+    "بتبدأ مشاريع أو حاجات جديدة ومبتخلصهاش، وبتفقد حماسك وشغفك بسرعة؟",
+    "بتبدأ الحاجة بحماس وبشكل كويس جدًا، بس في الآخر بتطلع النتيجة وحشة؟",
+    "بتاخد وقت طويل في الشغل عشان بتكون مش منظم أو مش بتنجز بكفاءة؟",
+    "شغلك أو أداؤك بيطلع مش مرتب ومش منظم؟",
+    "بتحس بقالك فترة طويلة إنك مش قادر تحصّل أو تنجز زي ما المفروض؟",
+    "بتحس إنك مش مقدّر نفسك كويس وثقتك في نفسك ضعيفة؟",
+    "بتحس بشكل مستمر إن اللي حواليك أو اللي بتعتمد عليهم ممكن ميكملوش أو يختفوا؟",
+    "مزاجك بيتقلب كتير؟",
+    "بتحس إنك ضعيف أو سلبي؟",
+    "بتحس إن حماسك وعزيمتك بيقلّوا؟",
+    "بتلاقي صعوبة تكمّل في علاقة عاطفية؟",
+    "بتلاقي صعوبة تعمل علاقات صحاب كويسة وتنجح فيها؟",
+    "بتحس إنك أقل نضجًا من اللي في سنك؟",
+    "بتفكر في نفسك واحتياجاتك أكتر من اللازم؟",
+    "بتحس إن احتياجات الناس التانية مش مهمة قوي؟",
+    "بتشتم أو بتستخدم كلام قليل الأدب مع الناس كتير؟",
+    "ممكن فجأة تدخل في نوبة ضحك أو عياط بشكل مبالغ فيه؟",
+    "بتعمل مشاكل مع حد مسؤول عنك أو مع شخص المفروض تسمع كلامه؟",
+    "بتتعصب وترد بسرعة، وممكن تقلل من الناس أو تهينهم؟",
+    "بتتعصب أو بتستثار بسهولة؟",
+    "بتدور من وقت للتاني على حاجات فيها إثارة ومخاطرة عالية، زي القفز أو مسابقات الجري أو أي حاجة فيها توتر عالي؟",
+    "بتحب تدخل في خناقات أو جدال كتير؟",
+    "بتعمل خناقات أو خلافات مع الناس لمجرد التسلية؟",
+    "بتقلق من غير سبب يستاهل؟",
+    "بتفرط في حاجة معينة زي الأكل أو الشرب أو التدخين أو الجنس؟",
+    "بتغيّر أو تلف وتدور في الكلام وإنت بتتكلم مع الناس؟",
+    "بتلخبط أو تبدّل الحروف أو الأرقام أو الكلمات؟",
+    "بتحس إنك بتفكر في حاجة بس بتلاقي صعوبة تطلعها من دماغك للكتابة؟",
+    "خطك وحش والحروف عندك بتبقى مش مترابطة أو متفككة؟",
+    "بتلاقي صعوبة تنسّق بين الحاجات؟",
+    "لما بتكون تحت ضغط نفسي، أداؤك بيبقى أسوأ؟",
+    "وإنت في الامتحان، بتحس إن دماغك فجأة فضيت ومش فاكر حاجة؟",
+    "كل ما بتحاول أكتر، النتيجة بتطلع أسوأ؟",
+    "مستواك الدراسي بيقل لما بتكون تحت ضغط نفسي؟",
+    "لما حد بيسألك أسئلة قدام مجموعة ناس، بتتلخبط؟",
+    "وإنت بتقرأ، بتحس بتعب أو نعاس؟",
+    "بتلاقي صعوبة تصحى من النوم؟",
+    "بتلاقي صعوبة تنام وتدخل في النوم؟",
+    "بتحس بتعب أول ما تصحى أو في بداية اليوم؟",
+    "بتحس بتعب وخمول خلال اليوم؟",
+    "بتتفزع بسهولة من أي صوت أو حركة بسيطة حواليك؟",
+    "النور العالي أو الدوشة بيضايقوك أو بتحس إنك حساس ليهم؟"
+  ];
+
+  const items = ITEMS_RAW.map((text, idx) => ({ id: idx + 1, text }));
+
+  const OPTIONS = [
+    { value: 0, label: "أبداً" },
+    { value: 2, label: "نادراً" },
+    { value: 3, label: "أحياناً" },
+    { value: 4, label: "غالباً" },
+    { value: 5, label: "دائماً" },
+  ];
+
+  const CUTOFF = 170;
+  const MAX_SCORE = items.length * 5; // 385
+
+  function score(answers) {
+    let total = 0;
+    items.forEach((item) => {
+      const val = answers[item.id];
+      if (val !== undefined) total += Number(val);
+    });
+    const isHigh = total > CUTOFF;
+    return {
+      total,
+      maxTotal: MAX_SCORE,
+      cutoff: CUTOFF,
+      classification: isHigh
+        ? "الدرجة أعلى من العتبة (170) — مؤشر على وجود اضطراب نقص الانتباه"
+        : "الدرجة أقل من أو تساوي العتبة (170) — لا يوجد مؤشر كافٍ على اضطراب نقص الانتباه",
+      breakdown: null,
+    };
+  }
+
+  const AdhdScale = {
+    id: "adhd",
+    name: "مقياس فحص اضطراب نقص الانتباه وفرط الحركة للراشدين (ADHD)",
+    shortName: "اختبار ADHD للراشدين",
+    author: "مقياس استرشادي للراشدين",
+    description:
+      "مقياس استرشادي لفحص أعراض اضطراب نقص الانتباه وفرط الحركة (ADHD) لدى الراشدين، ويتكوّن من 77 عبارة.",
+    ageRange: { min: 17, max: 120, label: "من 17 سنة فأكثر (الراشدين)" },
+    itemsCount: items.length,
+    options: OPTIONS,
+    items,
+    score,
+    hasSubscales: false,
+  };
+
+  global.PsychScales = global.PsychScales || {};
+  global.PsychScales.adhd = AdhdScale;
+})(window);
+    </script>
+    <script>
+/**
+ * مقياس بيك للاكتئاب (Beck Depression Inventory – BDI)
+ * مُعاد صياغته باللهجة المصرية العامية مع الحفاظ على المعنى النفسي الأصلي.
+ * يحتوي على تنبيه سلامة خاص بالسؤال رقم 9 (أفكار عن الموت).
+ */
+(function (global) {
+
+  const ITEMS = [
+    {
+      id: 1, title: "الحزن",
+      options: [
+        { value: 0, label: "أنا مش حاسس إني حزين" },
+        { value: 1, label: "أنا حزين" },
+        { value: 2, label: "أنا حزين معظم الوقت ومش قادر أتخلص من الإحساس ده" },
+        { value: 3, label: "أنا حزين جدًا لدرجة إني مش قادر أتحمل" },
+      ]
+    },
+    {
+      id: 2, title: "المستقبل",
+      options: [
+        { value: 0, label: "أنا مش متشائم من المستقبل" },
+        { value: 1, label: "حاسس إن مفيش حاجة كويسة مستنياني في المستقبل" },
+        { value: 2, label: "حاسس إني متشائم جدًا ومش متوقع إن الأمور تتحسن" },
+        { value: 3, label: "حاسس إن المستقبل مفيهوش أي أمل وإن مفيش حاجة هتتغير" },
+      ]
+    },
+    {
+      id: 3, title: "الفشل",
+      options: [
+        { value: 0, label: "مش حاسس إني فشلت" },
+        { value: 1, label: "لما ببص على اللي فات، بحس إني فشلت أكتر من الطبيعي" },
+        { value: 2, label: "حاسس إني فشلت أكتر بكتير من معظم الناس" },
+        { value: 3, label: "حاسس إني شخص فاشل تمامًا" },
+      ]
+    },
+    {
+      id: 4, title: "الاستمتاع بالحياة",
+      options: [
+        { value: 0, label: "لسه بستمتع بالحياة زي ما كنت" },
+        { value: 1, label: "مش بستمتع بالحياة زي زمان" },
+        { value: 2, label: "مبقتش قادر أستمتع بجد بأي حاجة في الحياة" },
+        { value: 3, label: "مبستمتعش خالص بأي حاجة في الحياة" },
+      ]
+    },
+    {
+      id: 5, title: "الشعور بالذنب",
+      options: [
+        { value: 0, label: "مش حاسس بالذنب" },
+        { value: 1, label: "حاسس إني ممكن أكون مذنب" },
+        { value: 2, label: "حاسس بالذنب معظم الوقت" },
+        { value: 3, label: "حاسس بالذنب بشكل عام طول الوقت" },
+      ]
+    },
+    {
+      id: 6, title: "العقاب",
+      options: [
+        { value: 0, label: "مش حاسس إني هستحق العقاب" },
+        { value: 1, label: "حاسس إني ممكن أتعاقب" },
+        { value: 2, label: "متوقع إني أتعاقب" },
+        { value: 3, label: "حاسس إني بتعاقب" },
+      ]
+    },
+    {
+      id: 7, title: "عدم الرضا عن النفس",
+      options: [
+        { value: 0, label: "مش حاسس إني مش راضي عن نفسي" },
+        { value: 1, label: "أنا مش راضي عن نفسي" },
+        { value: 2, label: "أنا مش راضي عن نفسي جدًا" },
+        { value: 3, label: "أنا بكره نفسي" },
+      ]
+    },
+    {
+      id: 8, title: "لوم النفس",
+      options: [
+        { value: 0, label: "مش بلوم نفسي أكتر من الطبيعي" },
+        { value: 1, label: "بلوم نفسي على أخطائي أكتر من المعتاد" },
+        { value: 2, label: "بلوم نفسي على أخطائي طول الوقت تقريبًا" },
+        { value: 3, label: "بلوم نفسي على كل حاجة وحشة بتحصل" },
+      ]
+    },
+    {
+      id: 9, title: "أفكار عن الموت",
+      safetyItem: true,
+      options: [
+        { value: 0, label: "مش حاسس بضيق من الحياة أكتر من المعتاد" },
+        { value: 1, label: "حاسس إن الحياة مش مستاهلة" },
+        { value: 2, label: "بقيت بكره الحياة", safetyFlag: true },
+        { value: 3, label: "بتمنى أموت لو لقيت فرصة مناسبة", safetyFlag: true },
+      ]
+    },
+    {
+      id: 10, title: "البكاء",
+      options: [
+        { value: 0, label: "مش بعيط أكتر من المعتاد" },
+        { value: 1, label: "بقيت بعيط أكتر من زمان" },
+        { value: 2, label: "بعيط طول الوقت تقريبًا" },
+        { value: 3, label: "كنت زمان بقدر أعيط، لكن دلوقتي حتى لو محتاج أعيط مش قادر" },
+      ]
+    },
+    {
+      id: 11, title: "التوتر",
+      options: [
+        { value: 0, label: "مش متوتر أكتر من المعتاد" },
+        { value: 1, label: "بتوتر أو بتضايق أسرع من زمان" },
+        { value: 2, label: "حاسس بالتوتر معظم الوقت" },
+        { value: 3, label: "مش بتوتر تقريبًا خالص من حاجات كانت بتوترني زمان" },
+      ]
+    },
+    {
+      id: 12, title: "الاهتمام بالناس",
+      options: [
+        { value: 0, label: "لسه مهتم بالناس زي ما كنت" },
+        { value: 1, label: "اهتمامي بالناس قل شوية عن زمان" },
+        { value: 2, label: "فقدت معظم اهتمامي بالناس" },
+        { value: 3, label: "فقدت كل اهتمامي بالناس تقريبًا" },
+      ]
+    },
+    {
+      id: 13, title: "اتخاذ القرارات",
+      options: [
+        { value: 0, label: "باخد قراراتي زي ما كنت بعمل" },
+        { value: 1, label: "بقيت بتأخر في اتخاذ القرارات أكتر من زمان" },
+        { value: 2, label: "بقيت ألاقي صعوبة أكبر في اتخاذ القرارات" },
+        { value: 3, label: "مبقتش قادر أخد أي قرار تقريبًا" },
+      ]
+    },
+    {
+      id: 14, title: "المظهر",
+      options: [
+        { value: 0, label: "مش حاسس إني شكلي أسوأ من المعتاد" },
+        { value: 1, label: "حاسس إن شكلي بقى أقل حيوية من زمان" },
+        { value: 2, label: "حاسس إن شكلي اتغير وبقيت باين أكبر سنًا وأقل حيوية" },
+        { value: 3, label: "حاسس إني شكلي بقى قبيح" },
+      ]
+    },
+    {
+      id: 15, title: "المجهود والعمل",
+      options: [
+        { value: 0, label: "بقدر أعمل شغلي زي ما كنت بعمله" },
+        { value: 1, label: "محتاج مجهود أكبر عشان أبدأ أعمل أي حاجة" },
+        { value: 2, label: "لازم أضغط على نفسي جدًا عشان أعمل أي حاجة" },
+        { value: 3, label: "مش قادر أعمل أي حاجة خالص" },
+      ]
+    },
+    {
+      id: 16, title: "النوم",
+      options: [
+        { value: 0, label: "بنام زي المعتاد" },
+        { value: 1, label: "بصحى قبل ميعادي بساعة أو ساعتين وبلاقي صعوبة إني أنام تاني" },
+        { value: 2, label: "مش بنام زي المعتاد" },
+        { value: 3, label: "بصحى قبل ميعادي الطبيعي بكذا ساعة ومش بقدر أنام تاني" },
+      ]
+    },
+    {
+      id: 17, title: "التعب",
+      options: [
+        { value: 0, label: "مش بتعب أكتر من المعتاد" },
+        { value: 1, label: "بتعب أسرع من المعتاد" },
+        { value: 2, label: "بتعب حتى من القيام بأي مجهود أو شغل" },
+        { value: 3, label: "بتعب لدرجة إني مش قادر أعمل أي حاجة" },
+      ]
+    },
+    {
+      id: 18, title: "الشهية",
+      options: [
+        { value: 0, label: "شهيتي للأكل زي المعتاد" },
+        { value: 1, label: "شهيتي للأكل مش كويسة زي زمان" },
+        { value: 2, label: "شهيتي للأكل أسوأ بكتير دلوقتي" },
+        { value: 3, label: "معنديش شهية للأكل خالص دلوقتي" },
+      ]
+    },
+    {
+      id: 19, title: "الوزن",
+      options: [
+        { value: 0, label: "ملاحظتش أي تغيير حديث في وزني" },
+        { value: 1, label: "خسيت حوالي 2 كيلو أو أكتر" },
+        { value: 2, label: "خسيت حوالي 4 كيلو أو أكتر" },
+        { value: 3, label: "خسيت حوالي 6 كيلو أو أكتر" },
+      ]
+    },
+    {
+      id: 20, title: "الانشغال بالصحة",
+      options: [
+        { value: 0, label: "مش مشغول بصحتي أكتر من زمان" },
+        { value: 1, label: "بقيت مشغول بصحتي أكتر من قبل، زي الأوجاع أو مشاكل المعدة أو الإمساك" },
+        { value: 2, label: "بقيت مشغول جدًا بالمشاكل الجسدية لدرجة إني بصعب عليا أفكر في حاجة تانية" },
+        { value: 3, label: "بقيت مشغول جدًا بصحتي ومش قادر أفكر تقريبًا في أي حاجة تانية" },
+      ]
+    },
+    {
+      id: 21, title: "الاهتمام الجنسي",
+      optional: true,
+      options: [
+        { value: 0, label: "مفيش تغيير في اهتمامي بالجنس عن المعتاد" },
+        { value: 1, label: "اهتمامي بالجنس قل عن المعتاد" },
+        { value: 2, label: "اهتمامي بالجنس قل بشكل كبير" },
+        { value: 3, label: "فقدت اهتمامي بالجنس تمامًا" },
+      ]
+    },
+  ];
+
+  const CLASSIFICATION_TABLE = [
+    { min: 0,  max: 9,  label: "لا يوجد اكتئاب",       desc: "درجتك تقع ضمن النطاق الطبيعي. استمر في الاهتمام بصحتك النفسية." },
+    { min: 10, max: 18, label: "اكتئاب بسيط",           desc: "تشير درجتك إلى وجود بعض أعراض المزاج المنخفض. يُنصح بالتحدث مع شخص تثق به أو متخصص للاطمئنان." },
+    { min: 19, max: 29, label: "اكتئاب متوسط",          desc: "تشير درجتك إلى أعراض متوسطة. من المهم التحدث مع متخصص في الصحة النفسية للحصول على تقييم دقيق." },
+    { min: 30, max: 32, label: "اكتئاب شديد",           desc: "تشير درجتك إلى أعراض شديدة. يُنصح بشدة بمراجعة متخصص في الصحة النفسية في أقرب وقت ممكن." },
+    { min: 33, max: 63, label: "اكتئاب شديد جدًا",      desc: "تشير درجتك إلى أعراض شديدة جدًا. يُرجى التواصل فورًا مع متخصص في الصحة النفسية أو طبيب نفسي." },
+  ];
+
+  function classify(total) {
+    const row = CLASSIFICATION_TABLE.find((r) => total >= r.min && total <= r.max);
+    return row || { label: "غير محدد", desc: "" };
+  }
+
+  function checkSafety(answers) {
+    // السؤال 9 هو مؤشر السلامة — القيم 2 و3 تستدعي رسالة السلامة
+    const item9 = answers[9];
+    return item9 === 2 || item9 === 3;
+  }
+
+  function score(answers) {
+    let total = 0;
+    ITEMS.forEach((item) => {
+      const val = answers[item.id];
+      if (val !== undefined) total += Number(val);
+    });
+    const classified = classify(total);
+    const safetyAlert = checkSafety(answers);
+    return {
+      total,
+      maxTotal: 63,
+      classification: classified.label,
+      classificationDesc: classified.desc,
+      safetyAlert,
+      breakdown: null,
+    };
+  }
+
+  const BeckScale = {
+    id: "beck",
+    name: "مقياس بيك للاكتئاب (BDI)",
+    shortName: "مقياس بيك",
+    author: "Aaron T. Beck",
+    description: "مقياس موحّد لتقدير شدة أعراض الاكتئاب لدى البالغين، ويتكوّن من 21 سؤالاً تُجاب بـ 4 اختيارات (0-3).",
+    instructions: "اقرأ كل مجموعة واختار الإجابة اللي بتوصف إحساسك وحالتك خلال الأسبوع اللي فات، بما فيهم النهارده.",
+    ageRange: { min: 13, max: 120, label: "من 13 سنة فأكثر" },
+    itemsCount: ITEMS.length,
+    options: null,          // كل سؤال له خياراته الخاصة
+    items: ITEMS,
+    score,
+    hasSubscales: false,
+    perItemOptions: true,   // علامة تخبر المحرك بأن الخيارات مختلفة لكل سؤال
+  };
+
+  global.PsychScales = global.PsychScales || {};
+  global.PsychScales.beck = BeckScale;
+})(window);
+    </script>
+    <script>
+/**
+ * مقياس كونرز لتقييم سلوك الأطفال (Conners' Rating Scale - CPRS-R)
+ * يتكون من 80 سؤالاً موجهة للوالدين/الملاحظ لفحص أعراض فرط الحركة ونقص الانتباه والسلوك لدى الأطفال.
+ */
+(function (global) {
+  const ITEMS_RAW =[ 
+    "بيقى متضايق وعصبي؟",
+    "بيلاقي صعوبة يعمل الواجب أو يخلصه؟",
+    "دايمًا عايز يتحرك و مندفع؟",
+    "خجول وبيخاف بسهولة؟",
+    "لازم كل حاجة تبقى دقيقة ومظبوطة؟",
+    "معندوش أصحاب؟",
+    "بيعاني من مشاكل في المعدة؟",
+    "بيتخانق ويتشاجر؟",
+    "بيتجنب أو بيرفض حاجة محتاجة تركيز، زي واجب المدرسة؟",
+    "بيلاقي صعوبة يركز فترة طويلة في اللعب أو أي نشاط؟",
+    "بيجادل الكبار؟",
+    "بيبدأ حاجة ومبيخلصش المهمة أو الواجب؟",
+    "بيبقى صعب السيطرة عليه في السوبرماركت أو وإنتوا بتشتروا حاجات للبيت؟",
+    "بيخاف من الناس؟",
+    "بيتأكد من نفس الحاجة كذا مرة؟",
+    "بيخسر أصحابه بسرعة؟",
+    "بيشتكي من وجع أو آلام؟",
+    "مش بيهدى وكتير الحركة؟",
+    "بيلاقي صعوبة يركز في الفصل؟",
+    "مش بيسمع الكلام اللي بيتقاله؟",
+    "بيفقد أعصابه؟",
+    "محتاج حد يفضل وراه ويشرف عليه عشان يخلص واجباته؟",
+    "بيجري أو بيتسلق كتير في مواقف مينفعش فيها يعمل كده؟",
+    "بيخاف من المواقف الجديدة؟",
+    "بيهتم بالنظافة بشكل زيادة ومزعج؟",
+    "مش عارف يعمل صداقات؟",
+    "بيشتكي من وجع أو ألم في بطنه قبل ما يروح المدرسة؟",
+    "بيتعصب أو يستثار بسهولة وبيتصرف باندفاع؟",
+    "مش بيتبع التعليمات ومبيخلصش واجباته أو مسؤولياته، رغم إنه فاهم التعليمات ومش السبب إنه بيعاند؟",
+    "بيلاقي صعوبة ينظم واجباته وأنشطته؟",
+    "بيبقى متهيج أو متوتر؟",
+    "حركته كتير أو قلق ومش ثابت؟",
+    "بيخاف يفضل لوحده؟",
+    "لازم كل حاجة تتعمل بنفس الطريقة كل مرة؟",
+    "محدش من أصحابه بيعزمه يروح بيته؟",
+    "بيعاني من الصداع؟",
+    "بيبدأ حاجات ومبيخلصهاش؟",
+    "تركيزه قليل وسهل يتشتت؟",
+    "بيتكلم كتير؟",
+    "بيعاند أو بيرفض بقوة إنه ينفذ طلبات الكبار؟",
+    "مش بياخد باله من التفاصيل وبيعمل أخطاء بسبب الإهمال في المدرسة أو أي نشاط؟",
+    "بيلاقي صعوبة يستنى دوره في الطابور أو اللعب؟",
+    "عنده مخاوف كتير؟",
+    "عنده طقوس أو حاجات لازم يعملها بطريقة معينة؟",
+    "تشتت انتباهه وتركيزه يعتبروا مشكلة؟",
+    "بيشتكي إنه عيان رغم إن مفيش حاجة واضحة فيه؟",
+    "مزاجه حاد وممكن ينفجر بعصبية؟",
+    "بيتشتت وهو بياخد تعليمات لعمل حاجة؟",
+    "بيقاطع كلام الناس أو يتدخل في لعبهم؟",
+    "بينسى حاجاته أو اللي مطلوب منه في نشاطاته اليومية؟",
+    "مش قادر يفهم الرياضيات؟",
+    "وقت الأكل، بيجري أو يتحرك بين كل معلقة والتانية؟",
+    "بيخاف من الضلمة أو الحيوانات أو الحشرات؟",
+    "بيحط لنفسه أهداف عالية؟",
+    "بيحرك إيده ورجله كتير ويفرك في الكرسي؟",
+    "مدى تركيزه قليل؟",
+    "بيتضايق بسهولة من الناس وسريع الغضب؟",
+    "خطه وحش؟",
+    "مش بيعرف يلعب أو يعمل نشاط مسلي بهدوء؟",
+    "خجول ومنطوي؟",
+    "بيلوم غيره على أخطائه أو تصرفاته الوحشة؟",
+    "كتير بيتململ ويفرك في إيده أو جسمه؟",
+    "فوضوي ومش منظم في المدرسة والبيت؟",
+    "بيتضايق لو حد رتب حاجاته؟",
+    "متعلق بوالديه أو بشخص كبير؟",
+    "بيزعج الأطفال التانيين؟",
+    "بيتعمد يعمل حاجات تضايق الناس؟",
+    "لازم طلباته تتنفذ فورًا وبيتحبط بسهولة؟",
+    "مش بيركز في حاجة إلا لو مهتم بيها؟",
+    "حقود أو كياد أو بيحب ينتقم؟",
+    "بيضيع حاجاته اللي محتاجها للواجب أو النشاط، زي الأقلام والكتب والأدوات؟",
+    "بيحس إنه أقل من الناس التانيين؟",
+    "بيبان عليه التعب أو البطء طول الوقت؟",
+    "مش بيعرف يتهجى أو يحفظ الحروف في الإملاء؟",
+    "بيعيط بسهولة وبكثرة؟",
+    "بيسيب كرسيه في الفصل أو في أماكن المفروض يفضل قاعد فيها؟",
+    "مزاجه بيتغير بسرعة وبشكل كبير؟",
+    "بيتحبط بسهولة بعد ما يحاول يعمل حاجة؟",
+    "سهل أي حاجة حواليه تشتت تركيزه؟",
+    "بيجاوب بسرعة قبل ما السؤال يخلص؟"
+  ];
+
+  const items = ITEMS_RAW.map((text, idx) => ({ id: idx + 1, text }));
+
+  const OPTIONS = [
+    { value: 0, label: "أبداً / نادراً (0)" },
+    { value: 1, label: "أحياناً (1)" },
+    { value: 2, label: "غالباً (2)" },
+    { value: 3, label: "دائماً (3)" },
+  ];
+
+  // توزيع بنود مقياس كونرز الـ 80 على الأعمدة أ - ن (A - N)
+  const SUBSCALES = [
+    { key: "A", label: "أ - المعارضة والسلوك التحدي (Oppositional)", items: [1, 8, 11, 21, 28, 40, 57, 61, 67, 70] },
+    { key: "B", label: "ب - المشكلات المعرفية وتشتت الانتباه (Cognitive/Inattention)", items: [2, 9, 12, 19, 29, 30, 37, 38, 41, 48, 50, 56] },
+    { key: "C", label: "ج - فرط الحركة (Hyperactivity)", items: [3, 13, 18, 23, 32, 39, 42, 52, 55, 59, 62, 76, 80] },
+    { key: "D", label: "د - القلق والخجل (Anxious-Shy)", items: [4, 14, 24, 31, 33, 43, 53, 60] },
+    { key: "E", label: "هـ - الكمالية والترتيب الزائد (Perfectionism)", items: [5, 15, 25, 34, 44, 54, 64] },
+    { key: "F", label: "و - المشكلات الاجتماعية (Social Problems)", items: [6, 16, 26, 35, 72] },
+    { key: "G", label: "ز - المشكلات الجسدية النفسية (Psychosomatic)", items: [7, 17, 27, 36, 46] },
+    { key: "H", label: "ح - مؤشر فرط الحركة وتشتت الانتباه (ADHD Index)", items: [3, 9, 12, 20, 28, 41, 50, 55, 63, 71, 79, 80] },
+    { key: "I", label: "ط - مؤشر كونرز العام: تململ واندفاع (CGI Restless-Impulsive)", items: [3, 18, 28, 32, 52, 55, 76] },
+    { key: "J", label: "ي - مؤشر كونرز العام: عدم ثبات عاطفي (CGI Emotional Lability)", items: [1, 47, 75] },
+    { key: "K", label: "ك - مؤشر كونرز العام الإجمالي (CGI Total)", items: [1, 3, 18, 28, 32, 47, 52, 55, 75, 76] },
+    { key: "L", label: "ل - معايير DSM-IV: نقص الانتباه (DSM-IV Inattentive)", items: [9, 10, 20, 29, 30, 41, 50, 71, 79] },
+    { key: "M", label: "م - معايير DSM-IV: فرط الحركة والاندفاع (DSM-IV Hyperactive-Impulsive)", items: [3, 18, 23, 32, 39, 42, 49, 55, 80] },
+    { key: "N", label: "ن - معايير DSM-IV: الإجمالي (DSM-IV Total)", items: [3, 9, 10, 18, 20, 23, 29, 30, 32, 39, 41, 42, 49, 50, 55, 71, 79, 80] },
+  ];
+
+  const MAX_SCORE = items.length * 3; // 240
+
+  function score(answers) {
+    let total = 0;
+    items.forEach((item) => {
+      const val = answers[item.id];
+      if (val !== undefined) total += Number(val);
+    });
+
+    const breakdown = SUBSCALES.map((sub) => {
+      let raw = 0;
+      sub.items.forEach((itemId) => {
+        raw += Number(answers[itemId] ?? 0);
+      });
+      return {
+        key: sub.key,
+        label: sub.label,
+        rawScore: raw,
+        maxRaw: sub.items.length * 3,
+      };
+    });
+
+    return {
+      total,
+      maxTotal: MAX_SCORE,
+      classification: `صحيفة رصد درجات كونرز (الأعمدة A إلى N)`,
+      classificationDesc: `تم توزيع رصد الإجابات الـ 80 على الأعمدة الفرعية (أ إلى ن). استعرض جدول الأبعاد الفرعية ومصفوفة الإجابات بالأرقام أدناه.`,
+      breakdown,
+      answersMap: answers,
+    };
+  }
+
+  const ConnersScale = {
+    id: "conners",
+    name: "مقياس كونرز لتقييم سلوك الأطفال (CPRS-R)",
+    shortName: "مقياس كونرز للأطفال",
+    author: "د. كيث كونرز (80 سؤال)",
+    description: "مقياس تقييمي موجه للوالدين/الملاحظ لفحص أعراض فرط الحركة، تشتت الانتباه، والسلوك لدى الأطفال والمراهقين.",
+    instructions: "خلال الشهر اللي فات، قيّمي تصرفات وسلوك الطفل واختاري الإجابة (0، 1، 2، 3) لكل سؤال:",
+    ageRange: { min: 3, max: 17, label: "من 3 إلى 17 سنة" },
+    itemsCount: items.length,
+    options: OPTIONS,
+    items,
+    subscales: SUBSCALES,
+    score,
+    hasSubscales: true,
+  };
+
+  global.PsychScales = global.PsychScales || {};
+  global.PsychScales.conners = ConnersScale;
+})(window);
+    </script>
+    <script>
+/**
  * سجل المقاييس - نقطة مركزية واحدة لعرض كل المقاييس المتاحة في النظام.
  * لإضافة مقياس جديد مستقبلاً:
  *  1) أنشئ ملف جديد داخل js/scales/ بنفس بنية taylor.js أو spence.js (بيانات + تصحيح).
@@ -1343,7 +1926,7 @@
  *  3) أضف معرّف المقياس في المصفوفة أدناه. لا حاجة لتعديل أي كود آخر في التطبيق.
  */
 (function (global) {
-  const REGISTERED_SCALE_IDS = ["taylor", "spence"];
+  const REGISTERED_SCALE_IDS = ["taylor", "spence", "adhd", "beck", "conners"];
 
   function getAllScales() {
     return REGISTERED_SCALE_IDS.map((id) => global.PsychScales[id]).filter(
@@ -1666,22 +2249,42 @@ ${styleTags}
     const isLastItem = session.currentIndex === total - 1;
     const hasOpenQuestion = !!scale.openQuestion;
 
+    // دعم مقاييس بها خيارات مختلفة لكل سؤال (مثل مقياس بيك)
+    const itemOptions = scale.perItemOptions ? item.options : scale.options;
+    // هل السؤال الحالي اختياري
+    const isOptional = !!item.optional;
+    // عرض تعليمات المقياس في السؤال الأول فقط
+    const instructionsBanner = (session.currentIndex === 0 && scale.instructions)
+      ? `<div class="alert alert-info" style="margin-bottom:12px;">${esc(scale.instructions)}</div>`
+      : "";
+
+    // عنوان السؤال (للمقاييس التي لها عنوان لكل سؤال)
+    const optionalBadge = isOptional
+      ? `<span style="display:inline-block; font-size:11px; font-weight:700; background:var(--accent-pale); color:var(--accent); border-radius:100px; padding:2px 10px; margin-inline-start:6px;">اختياري</span>`
+      : "";
+    const itemTitle = item.title
+      ? `<div style="font-size:12px; font-weight:700; color:var(--primary); text-transform:uppercase; letter-spacing:.5px; margin-bottom:8px;">${esc(item.title)}${optionalBadge}</div>`
+      : "";
+
     appEl.innerHTML = `
       <div class="screen">
         <div class="progress-label"><span>سؤال ${session.currentIndex + 1} من ${total}</span><span>${pct}%</span></div>
         <div class="progressbar"><div class="progressbar__fill" style="width:${pct}%"></div></div>
+        ${instructionsBanner}
         <div class="card question-card">
           <div class="question-card__num">${item.id}</div>
-          <div class="question-card__text">${esc(item.text)}</div>
+          ${itemTitle}
+          <div class="question-card__text">${item.text ? esc(item.text) : ""}</div>
+          ${isOptional ? `<div style="font-size:12.5px; color:var(--text-muted); margin-top:6px; margin-bottom:-4px;">يمكنك تخطي هذا السؤال وإنهاء الاختبار مباشرة.</div>` : ""}
           <div class="options-list" id="options-list">
-            ${scale.options.map((opt) => `
+            ${itemOptions.map((opt) => `
               <button class="option-btn ${answered === opt.value ? "selected" : ""}" data-value="${opt.value}">${esc(opt.label)}</button>
             `).join("")}
           </div>
         </div>
         <div class="nav-buttons">
           <button class="btn btn-ghost" id="btn-prev" ${session.currentIndex === 0 ? "disabled" : ""}>السابق</button>
-          <button class="btn btn-primary" id="btn-next-q" ${answered === undefined ? "disabled" : ""}>
+          <button class="btn btn-primary" id="btn-next-q" ${(answered === undefined && !isOptional) ? "disabled" : ""}>
             ${isLastItem && !hasOpenQuestion ? "إنهاء المقياس" : "التالي"}
           </button>
         </div>
@@ -1798,22 +2401,117 @@ ${styleTags}
 
     let classLevel = "mid";
     const cls = (result.classification || "").toString();
-    if (cls.includes("منخفض")) classLevel = "low";
-    if (cls.includes("مرتفع") || cls.includes("فوق")) classLevel = "high";
+    if (cls.includes("منخفض") || cls.includes("أقل من") || cls === "لا يوجد اكتئاب") classLevel = "low";
+    if (cls.includes("مرتفع") || cls.includes("فوق") || cls.includes("أعلى من") || cls.includes("شديد")) classLevel = "high";
+    if (cls === "اكتئاب بسيط" || cls === "اكتئاب متوسط") classLevel = "mid";
+
+    // رسالة السلامة لمقياس بيك (السؤال 9)
+    const safetyHtml = result.safetyAlert ? `
+      <div class="alert" style="background:#fdf0f0; border:1.5px solid #d9a0a0; border-radius:var(--radius-sm); padding:16px; margin-bottom:16px; font-size:14px; line-height:1.9; color:#6b1f1f;">
+        <div style="font-size:18px; margin-bottom:8px;">💙</div>
+        <strong>نريد أن نطمئن عليك</strong><br/>
+        لاحظنا أن إجابتك على سؤال يتعلق بأفكار عن الحياة تستحق الاهتمام. هذا لا يعني أننا نحكم عليك، بل نهتم بك فقط.<br/><br/>
+        <strong>نرجوك تتواصل الآن مع شخص تثق به</strong> — صديق، فرد من العائلة، أو مختص في الصحة النفسية — وتحدّث معه عن اللي بتحس بيه.<br/><br/>
+        إذا كنت في خطر فوري على نفسك، <strong>توجّه فوراً لأقرب طوارئ أو اتصل بخدمة الطوارئ المحلية.</strong>
+      </div>` : "";
+
+    // وصف التصنيف (خاص بمقياس بيك وغيره)
+    const classDescHtml = result.classificationDesc ? `
+      <div class="info-item" style="grid-column:1/-1;">
+        <div class="info-item__label">ما تعنيه النتيجة</div>
+        <div class="info-item__value" style="font-size:13.5px; font-weight:500; line-height:1.8;">${esc(result.classificationDesc)}</div>
+      </div>` : "";
+
+    // إخلاء مسؤولية مقياس بيك
+    const beckDisclaimerHtml = scale.id === "beck" ? `
+      <div class="alert alert-warning" style="margin-top:14px; font-size:13px; line-height:1.8;">
+        ⚕️ <strong>المقياس ده أداة لتقدير شدة بعض أعراض الاكتئاب، ومش بديل عن التشخيص أو التقييم من متخصص في الصحة النفسية.</strong>
+      </div>` : "";
 
     let subscaleHtml = "";
     if (result.breakdown) {
+      const hasCutoff = result.breakdown.some((b) => b.cutoff !== undefined);
+      const hasClassification = result.breakdown.some((b) => b.classification);
+      const title = scale.id === "conners"
+        ? "صحيفة رصد درجات الأبعاد الفرعية (الأعمدة A إلى N)"
+        : "صحيفة رصد درجات الأبعاد الفرعية والدرجات الفاصلة (العتبة)";
+
       subscaleHtml = `
         <div class="divider"></div>
-        <div class="section-title" style="font-size:15px;">درجات الأبعاد الفرعية</div>
+        <div class="section-title" style="font-size:15px;">${title}</div>
         <table class="subscale-table">
-          <thead><tr><th>البُعد</th><th>الدرجة الخام</th><th>من</th></tr></thead>
+          <thead>
+            <tr>
+              <th>البُعد</th>
+              <th>الدرجة الخام</th>
+              ${hasCutoff ? "<th>الدرجة الفاصلة (العتبة)</th>" : ""}
+              <th>الحد الأقصى</th>
+              ${hasClassification ? "<th>التصنيف</th>" : ""}
+            </tr>
+          </thead>
           <tbody>
-            ${result.breakdown.map((b) => `<tr><td>${esc(b.label)}</td><td>${b.rawScore}</td><td>${b.maxRaw}</td></tr>`).join("")}
+            ${result.breakdown.map((b) => `
+              <tr>
+                <td>${esc(b.label)}</td>
+                <td><strong>${b.rawScore}</strong></td>
+                ${hasCutoff ? `<td>${b.cutoff !== undefined ? b.cutoff : "—"}</td>` : ""}
+                <td>${b.maxRaw}</td>
+                ${hasClassification ? `<td>${b.classification ? esc(b.classification) : "—"}</td>` : ""}
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>`;
+    }
+
+    // جدول تفاصيل الإجابات (رقم السؤال + نص الإجابة + الدرجة) مخصص لمقياس كونرز فقط
+    let answersMatrixHtml = "";
+    if (scale.id === "conners" && session.answers) {
+      answersMatrixHtml = `
+        <div class="divider"></div>
+        <div class="section-title" style="font-size:15px; margin-bottom:10px;">تفاصيل الإجابات والمرصودات</div>
+        <div class="answers-table-wrap">
+          <table class="answers-table">
+            <thead><tr><th>رقم السؤال</th><th>الإجابة المختارة</th><th>الدرجة</th></tr></thead>
+            <tbody>
+              ${scale.items.map((it) => {
+                const val = session.answers[it.id];
+                const opts = scale.perItemOptions ? it.options : scale.options;
+                const opt = opts ? opts.find((o) => o.value === val) : null;
+                const label = opt ? opt.label : "—";
+                return `
+                  <tr>
+                    <td><strong>${it.id}</strong></td>
+                    <td>${esc(label)}</td>
+                    <td>${val !== undefined ? val : "—"}</td>
+                  </tr>`;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>`;
+    }
+
+    // جدول دليل المعايير والتفسير لمقياس كونرز
+    let connersGuideHtml = "";
+    if (scale.id === "conners") {
+      connersGuideHtml = `
+        <div class="divider"></div>
+        <div class="section-title" style="font-size:15px;">جدول تفسير الدرجة المعيارية (T-Score)</div>
+        <table class="subscale-table" style="font-size:12.5px;">
+          <thead><tr><th>الدرجة المعيارية (T-Score)</th><th>التصنيف والإرشادات</th></tr></thead>
+          <tbody>
+            <tr><td>أقل من 30</td><td>أقل من المتوسط بدرجة كبيرة جدًا</td></tr>
+            <tr><td>30 – 34</td><td>أقل من المتوسط بدرجة كبيرة</td></tr>
+            <tr><td>35 – 39</td><td>أقل من المتوسط</td></tr>
+            <tr><td>40 – 44</td><td>أقل من المتوسط بدرجة طفيفة</td></tr>
+            <tr><td>45 – 55</td><td>متوسط (طبيعي)</td></tr>
+            <tr><td>56 – 60</td><td>فوق المتوسط بدرجة طفيفة</td></tr>
+            <tr><td>61 – 65</td><td>فوق المتوسط</td></tr>
+            <tr><td>66 – 70</td><td>فوق المتوسط بدرجة كبيرة</td></tr>
+            <tr><td>أعلى من 70</td><td>فوق المتوسط بدرجة كبيرة جدًا</td></tr>
           </tbody>
         </table>
-        <div class="alert alert-info" style="margin-top:14px;">
-          ℹ️ سيتم تفعيل تحويل الدرجة الخام إلى الدرجة التائية (T-score) والتصنيف النهائي لكل بُعد بعد إضافة جداول المعايير العمرية والجندرية.
+        <div class="alert alert-info" style="margin-top:14px; font-size:12.5px;">
+          ℹ️ <strong>تنبيه إكلينيكي:</strong> يتم اختيار الجدول الخاص بعمر وجنس الطفل من دليل المقياس لتحويل الدرجات الخام لكل عمود أعلاه إلى الدرجة المعيارية (T-Score) المطابقة.
         </div>`;
     }
 
@@ -1835,6 +2533,7 @@ ${styleTags}
           <img src="${LOGO_SRC}" alt="شعار العيادة" />
           <div class="report-logo-header__clinic">${esc(CLINIC_NAME)}</div>
         </div>
+        ${safetyHtml}
         <div class="card">
           <div class="result-header">
             <div class="result-score-ring" style="--pct:${pct}"><div class="result-score-ring__value">${result.total}</div></div>
@@ -1847,8 +2546,12 @@ ${styleTags}
             <div class="info-item"><div class="info-item__label">الجنس</div><div class="info-item__value">${client.gender === "male" ? "ذكر" : "أنثى"}</div></div>
             <div class="info-item"><div class="info-item__label">المقياس</div><div class="info-item__value">${esc(scale.shortName)}</div></div>
             <div class="info-item"><div class="info-item__label">تاريخ التطبيق</div><div class="info-item__value">${formatDate(session.resultDate)}</div></div>
+            ${classDescHtml}
           </div>
+          ${beckDisclaimerHtml}
           ${subscaleHtml}
+          ${connersGuideHtml}
+          ${answersMatrixHtml}
           ${openAnswerHtml}
         </div>
 
